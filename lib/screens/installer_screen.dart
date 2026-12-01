@@ -6370,7 +6370,8 @@ class _InstallerScreenState extends State<InstallerScreen> with WindowListener {
         return;
       }
       final downloadFailure = e is DownloadWaitFailure;
-      final midWrite = RegExp(r'write at offset (\d+)').firstMatch(errText);
+      final badImage = FlashService.isSourceImageFailure(errText);
+      final midWrite = FlashService.failedWrite(errText);
       final pathGone =
           errText.contains('No such file or directory') ||
           errText.contains('authopen') ||
@@ -6379,13 +6380,18 @@ class _InstallerScreenState extends State<InstallerScreen> with WindowListener {
       String diagnosis = errText;
       if (downloadFailure) {
         diagnosis = errText;
-      } else if (midWrite != null) {
-        final offset = int.tryParse(midWrite.group(1)!);
-        final mb = offset == null
-            ? '?'
-            : (offset / (1024 * 1024)).toStringAsFixed(1);
+      } else if (badImage) {
+        final cacheDir = await DownloadService.getCacheDir();
         diagnosis +=
-            '\n\nDevice stopped responding mid-write at $mb MB. '
+            '\n\nThe downloaded firmware image is damaged or incomplete. '
+            'The boot area was not written. Retrying with the same file '
+            'fails the same way: delete the firmware files in '
+            '${cacheDir.path} and start the installer again to download a '
+            'fresh copy.';
+      } else if (midWrite != null) {
+        final mb = (midWrite.bytes / (1024 * 1024)).toStringAsFixed(1);
+        diagnosis +=
+            '\n\nDevice stopped responding mid-write ${midWrite.preposition} $mb MB. '
             'This is almost always the USB cable or port. '
             'Unplug and replug the USB cable (try a different cable or port), then retry. '
             'Only power-cycle the MDB if the device does not reappear.';

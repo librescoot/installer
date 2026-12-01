@@ -1149,13 +1149,15 @@ try {
       );
     }
 
-    // Fatal regardless of exit code: a checksum mismatch means the write is
-    // corrupt even if the flasher process itself exited 0.
+    // Fatal regardless of exit code. CHECKSUM MISMATCH is the flasher's
+    // source check in Phase A; it stops before Phase B, so the boot area is
+    // untouched.
     if (sawChecksumMismatch) {
       debugPrint('Flash: Go flasher output: ${output.toString()}');
       await cleanupTemporaryFlasher();
       throw Exception(
-        'Flash verification FAILED: checksum mismatch detected during write. Check log.',
+        'Flash stopped: source checksum mismatch, the image does not match '
+        'its block map. Boot area not written. Check log.',
       );
     }
 
@@ -1231,6 +1233,30 @@ try {
   /// the protocol markers.
   @visibleForTesting
   static String humanFlashErrorForTest(String raw) => _humanFlashError(raw);
+
+  static final _failedWrite = RegExp(r'write (at offset|after) (\d+)');
+  static final _sourceImageFailure = RegExp(
+    r'source checksum|boot area not written|image ends at offset|'
+    r'read (at offset|after) \d+',
+  );
+
+  /// Where a device write failed: "at" a device offset (bmap) or "after" a
+  /// byte count within a phase (sequential and two-phase writes). Null when
+  /// the failure was not a device write.
+  static ({String preposition, int bytes})? failedWrite(String error) {
+    final m = _failedWrite.firstMatch(error);
+    if (m == null) return null;
+    return (
+      preposition: m.group(1) == 'after' ? 'after' : 'at',
+      bytes: int.parse(m.group(2)!),
+    );
+  }
+
+  /// Whether the flasher stopped because the image itself is bad: truncated,
+  /// unreadable or not matching its block map. Retrying the same file fails
+  /// the same way.
+  static bool isSourceImageFailure(String error) =>
+      _sourceImageFailure.hasMatch(error);
 
   static String _humanFlashError(String raw) {
     final kept = raw
